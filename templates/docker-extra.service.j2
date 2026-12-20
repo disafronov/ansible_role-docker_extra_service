@@ -13,9 +13,9 @@ Environment="TERM=dumb"
 
 WorkingDirectory=/opt/docker-extra_{{ item.key }}
 
-ExecStartPre=:/usr/bin/sh -c 'containers=$(docker ps -a --format "{% raw %}{{.Names}}{% endraw %}") || exit; if printf "%%s\\n" "$containers" | grep -Fxq -- {{ item.key }}; then docker stop {{ item.key }} || exit; containers=$(docker ps -a --format "{% raw %}{{.Names}}{% endraw %}") || exit; if printf "%%s\\n" "$containers" | grep -Fxq -- {{ item.key }}; then docker rm {{ item.key }}; fi; fi'
 ExecStart=:/usr/bin/sh -c {{ ('exec docker run -d --name ' ~ item.key ~ ' ' ~ item.value.run) | to_json | replace('%', '%%') }}
-ExecStop=:/usr/bin/sh -c 'containers=$(docker ps -a --format "{% raw %}{{.Names}}{% endraw %}") || exit; if printf "%%s\\n" "$containers" | grep -Fxq -- {{ item.key }}; then docker stop {{ item.key }} || exit; containers=$(docker ps -a --format "{% raw %}{{.Names}}{% endraw %}") || exit; if printf "%%s\\n" "$containers" | grep -Fxq -- {{ item.key }}; then docker rm {{ item.key }}; fi; fi'
+ExecStop=/usr/bin/env docker stop {{ item.key }}
+ExecStop=/usr/bin/env docker rm {{ item.key }}
 
 [Install]
 WantedBy=multi-user.target
