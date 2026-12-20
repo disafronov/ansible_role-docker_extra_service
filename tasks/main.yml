@@ -1,6 +1,6 @@
 ---
 
-- name: Fail on spaces in service names
+- name: Validate Docker extra service configuration
   when:
     - docker_extra_service is defined
     - docker_extra_service != None
@@ -8,7 +8,103 @@
   with_dict: "{{ docker_extra_service }}"
   ansible.builtin.assert:
     that:
-      - "' ' not in item.key"
+      - item.key is string
+      - item.key is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*
+      - item.value is mapping
+      - item.value.run is defined
+      - item.value.run is string
+      - item.value.run | trim | length > 0
+      - item.value.env is not defined
+      - item.value.parameters is not defined
+      - item.value.files | default({}) is mapping
+      - (item.value.files | default({})).keys() | select('string') | list | length == (item.value.files | default({})) | length
+      - (item.value.files | default({})).keys() | select('match', '^/') | list | length == 0
+      - (item.value.files | default({})).keys() | select('search', '(^|/)([.]|[.][.]|)(/|$)') | list | length == 0
+      - (item.value.files | default({})).values() | select('mapping') | list | length == (item.value.files | default({})) | length
+      - (item.value.files | default({})).values() | selectattr('content', 'defined') | list | length == (item.value.files | default({})) | length
+      - (item.value.files | default({})).values() | selectattr('content', 'string') | list | length == (item.value.files | default({})) | length
+      - (item.value.files | default({})).values() | selectattr('mode', 'defined') | rejectattr('mode', 'string') | list | length == 0
+      - (item.value.files | default({})).values() | selectattr('mode', 'defined') | rejectattr('mode', 'match', '^[0-7]{3,4}$') | list | length == 0
+  no_log: true
+
+- name: Create Docker extra service
+  when:
+    - item.value.run is defined
+    - item.value.run != None
+    - item.value.run | length > 0
+  with_dict: "{{ docker_extra_service }}"
+  ansible.builtin.template:
+    src: docker-extra.service.j2
+    dest: "/etc/systemd/system/docker-extra_{{ item.key }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: docker_extra_service_service
+  no_log: true
+
+- name: Create Docker extra service working directory
+  when:
+    - item.value.run is defined
+    - item.value.run != None
+    - item.value.run | length > 0
+  with_dict: "{{ docker_extra_service }}"
+  ansible.builtin.file:
+    path: "/opt/docker-extra_{{ item.key }}"
+    state: directory
+    mode: '0755'
+    owner: root
+    group: root
+  no_log: true
+
+- name: Initialize Docker extra additional files
+  ansible.builtin.set_fact:
+    docker_extra_service_files_list: []
+  no_log: true
+
+- name: Collect Docker extra additional files
+  with_dict: "{{ docker_extra_service | default({}, true) }}"
+  ansible.builtin.set_fact:
+    docker_extra_service_files_list: "{{ docker_extra_service_files_list + [{'key': item.key, 'files': (item.value.files | default({}) | dict2items)}] }}"
+  no_log: true
+
+- name: Create Docker extra additional file directories
+  with_subelements:
+    - "{{ docker_extra_service_files_list }}"
+    - files
+  when: "'/' in item.1.key"
+  ansible.builtin.file:
+    path: "/opt/docker-extra_{{ item.0.key }}/{{ item.1.key | dirname }}"
+    state: directory
+    mode: "0755"
+    owner: root
+    group: root
+  no_log: true
+
+- name: Create Docker extra additional files
+  with_subelements:
+    - "{{ docker_extra_service_files_list }}"
+    - files
+  ansible.builtin.copy:
+    content: "{{ item.1.value.content }}"
+    dest: "/opt/docker-extra_{{ item.0.key }}/{{ item.1.key }}"
+    owner: "{{ item.1.value.owner | default('root') }}"
+    group: "{{ item.1.value.group | default('root') }}"
+    mode: "{{ item.1.value.mode | default('0600') }}"
+  register: docker_extra_service_files
+  no_log: true
+
+- name: (Re)start Docker extra service
+  when:
+    - docker_extra_service is defined
+    - docker_extra_service != None
+    - docker_extra_service | length > 0
+  with_items: "{{ ((docker_extra_service_service.results) | selectattr('changed', 'equalto', true) | map(attribute='item.key') | list + (docker_extra_service_files.results | selectattr('changed', 'equalto', true) | map(attribute='item.0.key') | list)) | unique }}"
+  ansible.builtin.systemd:
+    state: restarted
+    enabled: true
+    daemon_reload: true
+    name: "docker-extra_{{ item }}.service"
+)
       - item.value is mapping
       - item.value.run is defined
       - item.value.run is string
